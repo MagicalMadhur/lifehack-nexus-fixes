@@ -1,0 +1,43 @@
+# docker/litellm-ollama-failover.yml (MIT License)
+# Source & full troubleshooting guide: https://www.thelifehacknexus.com/2026/11/build-0-litellm-proxy-ollama-api.html
+
+model_list:
+  # Primary alias used by Cline, n8n, and Python scripts
+  - model_name: nexus-coder
+    litellm_params:
+      model: ollama/qwen2.5-coder:14b
+      api_base: http://host.docker.internal:11434
+      timeout: 45
+      rpm: 60
+
+  # Fallback 1: Free Groq API if local Ollama times out or is busy
+  - model_name: nexus-coder-fallback-groq
+    litellm_params:
+      model: groq/llama-3.3-70b-versatile
+      api_key: os.environ/GROQ_API_KEY
+      timeout: 30
+
+  # Fallback 2: Free Gemini Flash API if Groq hits 429 rate limit
+  - model_name: nexus-coder-fallback-gemini
+    litellm_params:
+      model: gemini/gemini-2.5-flash
+      api_key: os.environ/GEMINI_API_KEY
+      timeout: 30
+
+router_settings:
+  routing_strategy: simple-shuffle
+  num_retries: 2
+  retry_after: 2
+  allowed_fails: 2
+  cooldown_time: 60
+  fallbacks:
+    - {"nexus-coder": ["nexus-coder-fallback-groq", "nexus-coder-fallback-gemini"]}
+
+litellm_settings:
+  cache: True
+  cache_params:
+    type: redis
+    host: litellm-redis
+    port: 6379
+    ttl: 3600
+  drop_params: True
